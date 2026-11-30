@@ -105,6 +105,9 @@ async function downloadFiles(files, ts) {
   return out;
 }
 
+// A final reply that is only one of these means "say nothing" (ShownRunner's persona uses both).
+const SILENT_REPLY = /^\s*(NO_REPLY|\[SILENT\])\s*$/;
+
 // ---- intake -----------------------------------------------------------------
 
 // What counts as talking to the bot: anything in a DM, or a message that tags it. In channels
@@ -291,9 +294,10 @@ function handleJoinGroup(ev) {
   return true;
 }
 
-// WATCH_CMD: every channel message (not DMs), Slack Connect guests included, is handed to this command as one JSON
-// argument, fire and forget. A team bot (ShownRunner) uses it to react to chatter it isn't tagged in, like a client
-// asking for a call. No shell, never awaited, never a task.
+// WATCH_CMD: every channel message (not DMs) the bot does not answer itself, plus every Slack Connect guest message, is handed
+// to this command as one JSON argument, fire and forget. A team bot (ShownRunner) uses it to react to chatter it isn't
+// tagged in, like a client asking for a call. Tagged messages never go to it: the bot already answers those, and both
+// answering made four replies to one ask (2026-11-30). No shell, never awaited, never a task.
 function watch(ev) {
   if (!config.watchCmd.length || ev.channel?.startsWith('D')) return;
   try {
@@ -312,8 +316,9 @@ function casualStatus(left, offline = false) {
 
 function route(ev) {
   if (!ev || ev.bot_id || (ev.subtype && ev.subtype !== 'file_share')) return;
-  watch(ev);
-  if (ev.user_team && teamId && ev.user_team !== teamId) return; // people from other orgs (Slack Connect) never reach the bot
+  const outsider = Boolean(ev.user_team && teamId && ev.user_team !== teamId);
+  if (outsider || !addressedToBot({ channel: ev.channel, text: ev.text })) watch(ev);
+  if (outsider) return; // people from other orgs (Slack Connect) never reach the bot
   if (handleComms(ev)) return;
   if (handleJoinGroup(ev)) return;
   if (addons.intercept?.(ev)) { // an add-on answered it without a Claude run (a sweeper "no")
@@ -507,13 +512,17 @@ async function runJob(k, t) {
   if (res.denials?.length) text += `\n\n_Blocked by permissions: ${[...new Set(res.denials.map((d) => d.tool_name))].join(', ')}_`;
 
   const ok = res.ok && !res.timedOut && !res.stopped;
+  // A run that already posted with a Slack tool and ends on a silent token sends nothing more (it once posted "@Mitchell NO_REPLY").
+  const silent = ok && SILENT_REPLY.test(text);
+  if (silent) text = '';
   const next = newMessage(text, t.statusBase || '');
   t.finalPending = {
     text: next.text,
     ok,
     msgTs: [t.reactTs || msgs[0]?.ts].filter((ts) => /^\d+\.\d+$/.test(ts || '')),
     statusTs: status?.ts,
-    inPlace: inPlace && Boolean(status?.ts),
+    inPlace: inPlace && Boolean(status?.ts) && !silent,
+    silent,
     base: t.statusBase || '',
     footer,
     posted: 0,
@@ -579,7 +588,7 @@ async function deliverOnce(t) {
       } else return false;
     }
   }
-  if (!f.inPlace) try {
+  if (!f.inPlace && !f.silent) try {
     const parts = chunk(`<@${(t.guest || config.teamMode) && t.lastAsker ? t.lastAsker : config.ownerId}> ${toMrkdwn(f.text)}`);
     for (let i = f.posted; i < parts.length; i++) {
       const r = await client.chat.postMessage({ channel: t.channel, thread_ts: t.threadTs, text: parts[i], unfurl_links: false, unfurl_media: false });
