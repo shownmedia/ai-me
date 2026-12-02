@@ -88,6 +88,10 @@ export const config = {
   editInPlace: /^(1|true|yes|on)$/i.test(env.ONE_MESSAGE || ''),
   cleanupAfterMin: /^(off|no|false)$/i.test(env.CLEANUP_AFTER_MIN || '') ? null : Math.max(1, Number(env.CLEANUP_AFTER_MIN || 60)),
   lowercase: /^(1|true|yes)$/i.test(env.LOWERCASE || ''),
+  // Turn every teammate's plain name into a real Slack tag in the bot's messages (ShownRunner). TAG_NAMES_SKIP:
+  // comma-separated ids or names that are never tagged this way.
+  tagNames: /^(1|true|yes|on)$/i.test(env.TAG_NAMES || ''),
+  tagNamesSkip: String(env.TAG_NAMES_SKIP || '').split(',').map((s) => s.trim()).filter(Boolean),
   // A file describing how the owner wants the bot to sound (their own phrases, before/after examples).
   // Added to the end of the system prompt on every run, so it wins over the general rules.
   voiceFile: (env.VOICE_FILE || '').replace(/^~/, os.homedir()),

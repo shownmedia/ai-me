@@ -8,6 +8,7 @@
 //   - final replies that fail to post are retried until they land
 //   - messages sent while the bot was offline are found by a periodic catch-up scan
 import crypto from 'node:crypto';
+import { createTagger } from './tag-names.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,9 +41,11 @@ const app = new App({ token: config.botToken, receiver, logLevel: LogLevel.WARN 
 const client = app.client;
 // Every message the bot writes goes through voice(), so a style setting (LOWERCASE) applies everywhere.
 const voice = (text) => (config.lowercase ? lowercase(text) : text);
+// TAG_NAMES=1: a teammate's plain name becomes a real tag in every message (src/tag-names.js).
+const tagger = config.tagNames ? createTagger(client, { skip: config.tagNamesSkip, log: (...a) => console.log(new Date().toISOString(), ...a) }) : null;
 for (const method of ['postMessage', 'update', 'postEphemeral']) {
   const original = client.chat[method].bind(client.chat);
-  client.chat[method] = (args) => original({ ...args, text: voice(args.text) });
+  client.chat[method] = async (args) => original({ ...args, text: voice(tagger && args.text ? await tagger(args.text, args.channel) : args.text) });
 }
 let botUserId = '';
 let teamId = '';
