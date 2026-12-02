@@ -15,6 +15,7 @@ import path from 'node:path';
 import bolt from '@slack/bolt';
 import { config } from './config.js';
 import { createStore } from './store.js';
+import * as threadLock from './thread-lock.js';
 import { runClaude, estimateTask, requestedMinutes, activeRuns, SELF_PROTECT, RUN_ENV, READER_TOOLS, READER_DENY, readerSettings, readerMcp } from './claude.js';
 import { reviewLessons, lessonsDue } from './lessons.js';
 import { tidyMemory } from './memory-tidy.js';
@@ -315,6 +316,11 @@ function casualStatus(left, offline = false) {
 }
 
 function route(ev) {
+  // Just added to a channel: sweep it now, so the tag that invited the bot (never delivered live) is answered.
+  if (ev?.subtype === 'channel_join' && botUserId && ev.user === botUserId) {
+    if (booted) setTimeout(sweep, 3_000);
+    return;
+  }
   if (!ev || ev.bot_id || (ev.subtype && ev.subtype !== 'file_share')) return;
   const outsider = Boolean(ev.user_team && teamId && ev.user_team !== teamId);
   if (outsider || !addressedToBot({ channel: ev.channel, text: ev.text })) watch(ev);
@@ -657,14 +663,27 @@ async function uploadFiles(t, f) {
   return true;
 }
 
-// Runs up to MAX_PARALLEL jobs at once, one per thread, oldest request first.
+// Runs up to MAX_PARALLEL jobs at once, one per thread, oldest request first. A thread another program is working
+// (THREAD_LOCK_DIR) waits for it to finish and is looked at again every few seconds.
+let lockRetry = null;
 function pump() {
+  const raced = new Set();
   while (running.size < config.maxParallel) {
-    const next = Object.entries(state.threads)
-      .filter(([k, t]) => t.pending.length && !t.finalPending && !t.cleanup && !running.has(k) && !cleaningKeys.has(k))
-      .sort((a, b) => a[1].pending[0].queuedAt - b[1].pending[0].queuedAt)[0];
+    const ready = Object.entries(state.threads)
+      .filter(([k, t]) => t.pending.length && !t.finalPending && !t.cleanup && !running.has(k) && !cleaningKeys.has(k));
+    const free = ready.filter(([k]) => !threadLock.heldElsewhere(config.threadLockDir, k));
+    if (free.length < ready.length && !lockRetry) lockRetry = setTimeout(() => { lockRetry = null; pump(); }, 5_000);
+    const next = free.filter(([k]) => !raced.has(k)).sort((a, b) => a[1].pending[0].queuedAt - b[1].pending[0].queuedAt)[0];
     if (!next) return;
     const [k, t] = next;
+    // Take the thread, then look again: another program that took it in the same moment backs off the same way.
+    threadLock.take(config.threadLockDir, k);
+    if (threadLock.heldElsewhere(config.threadLockDir, k)) {
+      threadLock.release(config.threadLockDir, k);
+      raced.add(k);
+      if (!lockRetry) lockRetry = setTimeout(() => { lockRetry = null; pump(); }, 5_000);
+      continue;
+    }
     running.set(k, { stop: () => {} });
     runJob(k, t)
       .catch(async (err) => {
@@ -681,6 +700,7 @@ function pump() {
       })
       .finally(() => {
         running.delete(k);
+        threadLock.release(config.threadLockDir, k);
         setImmediate(pump);
       });
   }
@@ -729,6 +749,7 @@ async function listConversations() {
 }
 
 const THREAD_LOOKBACK_S = 2 * 24 * 3600;
+const JOIN_LOOKBACK_S = 15 * 60;
 
 async function catchUp() {
   const late = (ts) => Date.now() / 1000 - Number(ts) > 120;
@@ -738,10 +759,16 @@ async function catchUp() {
   const sweepFrom = (state.lastCatchUpAt || startedAt) / 1000 - 600;
   try {
     for (const c of await listConversations()) {
-      const oldest = state.lastSeen[c.id];
+      let oldest = state.lastSeen[c.id];
+      const joined = !oldest && Boolean(state.lastCatchUpAt);
       if (!oldest) {
-        state.lastSeen[c.id] = String(Date.now() / 1000); // first sight: start watching from now
-        continue;
+        // First sight. A fresh install starts watching from now. Otherwise the bot was just added here, usually by the
+        // tag that invited it, which Slack never delivers live: look back a few minutes so that tag gets answered.
+        if (!state.lastCatchUpAt) {
+          state.lastSeen[c.id] = String(Date.now() / 1000);
+          continue;
+        }
+        oldest = String(Date.now() / 1000 - JOIN_LOOKBACK_S);
       }
       // Page through everything since we last looked, so a long offline window drops nothing. The window
       // also reaches back THREAD_LOOKBACK_S so threads started earlier show up with their latest_reply.
@@ -761,7 +788,7 @@ async function catchUp() {
           if (m.ts === threadTs || Number(m.ts) <= Number(since)) continue;
           if (m.bot_id || (m.user_team && teamId && m.user_team !== teamId) || (m.subtype && m.subtype !== 'file_share') || isCommand(m.text)) continue;
           if (!addressedToBot({ channel: c.id, threadTs, user: m.user, text: m.text })) continue;
-          await incoming({ channel: c.id, ts: m.ts, threadTs, user: m.user, text: m.text, files: m.files, caughtUp: late(m.ts) });
+          await incoming({ channel: c.id, ts: m.ts, threadTs, user: m.user, text: m.text, files: m.files, caughtUp: !joined && late(m.ts) });
         }
       }
       let newest = oldest;
@@ -770,7 +797,7 @@ async function catchUp() {
         if (m.bot_id || (m.user_team && teamId && m.user_team !== teamId) || (m.subtype && m.subtype !== 'file_share')) continue;
         if (isCommand(m.text)) continue; // !comms / !join were answered live; never replay them as tasks
         if (c.is_im || m.text?.includes(`<@${botUserId}>`)) {
-          await incoming({ channel: c.id, ts: m.ts, threadTs: m.thread_ts, user: m.user, text: m.text, files: m.files, caughtUp: late(m.ts) });
+          await incoming({ channel: c.id, ts: m.ts, threadTs: m.thread_ts, user: m.user, text: m.text, files: m.files, caughtUp: !joined && late(m.ts) });
         }
       }
       state.lastSeen[c.id] = newest;
@@ -794,6 +821,24 @@ async function catchUp() {
   } catch (err) {
     log('[catchup] failed:', err.data?.error || err.message);
   }
+}
+
+// One sweep at a time: a rate-limited sweep can outlast the interval, and overlapping ones slow each other.
+let sweeping = false;
+async function sweep() {
+  if (sweeping) return;
+  sweeping = true;
+  const t0 = Date.now();
+  await catchUp().finally(() => { sweeping = false; });
+  if (Date.now() - t0 > 60_000) log(`[catchup] took ${Math.round((Date.now() - t0) / 1000)}s`);
+  pump();
+  // The live connection missed owner messages: restart on a fresh one (launchd brings us back, queued
+  // work resumes). Only while idle, so no run is cut off; until then catch-up keeps answering.
+  if (missedLive && idle()) {
+    log(`[socket] live events missed ${missedLive} of your messages: restarting for a fresh connection`);
+    process.exit(0);
+  }
+  if (missedLive) log(`[socket] live events missed ${missedLive} of your messages: restarting once idle`);
 }
 
 // ---- boot -------------------------------------------------------------------
@@ -841,23 +886,7 @@ async function main() {
     for (const t of Object.values(state.threads)) if (t.finalPending && !running.has(keyOf(t.channel, t.threadTs))) deliver(t);
     cleanupTick();
   }, 60_000);
-  // One sweep at a time: a rate-limited sweep can outlast the interval, and overlapping ones slow each other.
-  let sweeping = false;
-  setInterval(async () => {
-    if (sweeping) return;
-    sweeping = true;
-    const t0 = Date.now();
-    await catchUp().finally(() => { sweeping = false; });
-    if (Date.now() - t0 > 60_000) log(`[catchup] took ${Math.round((Date.now() - t0) / 1000)}s`);
-    pump();
-    // The live connection missed owner messages: restart on a fresh one (launchd brings us back, queued
-    // work resumes). Only while idle, so no run is cut off; until then catch-up keeps answering.
-    if (missedLive && idle()) {
-      log(`[socket] live events missed ${missedLive} of your messages: restarting for a fresh connection`);
-      process.exit(0);
-    }
-    if (missedLive) log(`[socket] live events missed ${missedLive} of your messages: restarting once idle`);
-  }, config.catchUpMin * 60_000);
+  setInterval(sweep, config.catchUpMin * 60_000);
 
   addons.start({
     client,

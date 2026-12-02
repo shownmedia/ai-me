@@ -99,6 +99,9 @@ export const config = {
   // Replaces prompts/system.md (same {{BOT_NAME}} / {{OWNER_NAME}} / {{WORKDIR}} placeholders), for a bot that isn't someone's own Claude Code.
   // A command that gets every channel message as one JSON argument (see route() in index.js). Space-separated, no shell.
   watchCmd: (env.WATCH_CMD || '').split(' ').filter(Boolean).map((a) => a.replace(/^~/, os.homedir())),
+  // A folder shared with other programs that answer the same Slack threads (ShownRunner's cron jobs): one run per
+  // thread across all of them (src/thread-lock.js). Unset = off.
+  threadLockDir: (env.THREAD_LOCK_DIR || '').replace(/^~/, os.homedir()),
   systemPromptFile: (env.SYSTEM_PROMPT_FILE || '').replace(/^~/, os.homedir()),
   // A finished reply with more than this many characters of explanation (code blocks and quotes don't count)
   // goes back to the same session once to be cut down. TIGHTEN_OVER=off turns that off.
