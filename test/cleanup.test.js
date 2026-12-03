@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLEANUP_COMMAND, cleanupDue, planCleanup, fallbackSummary, runCleanup } from '../src/cleanup.js';
+import { CLEANUP_COMMAND, cleanupDue, threadBusy, planCleanup, fallbackSummary, runCleanup } from '../src/cleanup.js';
 
 const BOT = 'UBOT';
 const OWNER = 'UOWNER';
@@ -29,6 +29,19 @@ test('due only when idle long enough, last run OK, owner-only and not busy', () 
   assert.ok(!cleanupDue(idle(), { now, afterMin: 60, running: true }));
   assert.ok(cleanupDue(idle({ cleanupNow: true, lastOk: false, lastActivity: now }), { now, afterMin: null }), '"clean up" does it now');
   assert.ok(cleanupDue(idle({ cleanup: { done: [] }, lastActivity: now }), { now, afterMin: 60 }), 'a cut-off cleanup resumes');
+});
+
+test('an empty inflight list in the state file is not work', () => {
+  const now = 61 * 60_000;
+  assert.equal(threadBusy(idle({ inflight: [] })), false);
+  assert.equal(threadBusy(idle({ inflight: [], statusTs: '1.1', reactTs: '1.0' })), false, 'the stuck thread from 2026-12-01');
+  assert.equal(threadBusy(idle()), false);
+  assert.equal(threadBusy(idle({ inflight: [{ text: 'hi' }] })), true);
+  assert.equal(threadBusy(idle({ pending: [{ text: 'hi' }] })), true);
+  assert.equal(threadBusy(idle({ finalPending: { text: 'done' } })), true);
+  assert.equal(threadBusy({}), false, 'a thread saved before these fields existed');
+  assert.ok(cleanupDue(idle({ inflight: [] }), { now, afterMin: 60 }));
+  assert.ok(!cleanupDue(idle({ inflight: [{}] }), { now, afterMin: 60 }));
 });
 
 const dmThread = [

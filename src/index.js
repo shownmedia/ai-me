@@ -21,11 +21,11 @@ import { runClaude, estimateTask, requestedMinutes, activeRuns, SELF_PROTECT, RU
 import { reviewLessons, lessonsDue } from './lessons.js';
 import { tidyMemory } from './memory-tidy.js';
 import { outboxDir, prepareOutbox, collectOutbox, clearOutbox } from './outbox.js';
-import { toMrkdwn, chunk, editedReply, newMessage, lowercase, explainingChars, parseComms, commsReply, threadsWithNewReplies, guestFor, guestThread } from './format.js';
+import { toMrkdwn, chunk, editedReply, newMessage, lowercase, explainingChars, deniedTools, parseComms, commsReply, threadsWithNewReplies, guestFor, guestThread } from './format.js';
 import { loadSystemPrompt, guestPrompt, readerPrompt, ownerInGuestPrompt, buildPrompt, gatherContext } from './prompt.js';
 import { loadAddons } from './extensions.js';
 import { updateDue, selfUpdate } from './update.js';
-import { CLEANUP_COMMAND, DONE_REPLY, ASKS_BACK, cleanupDue, runCleanup } from './cleanup.js';
+import { CLEANUP_COMMAND, DONE_REPLY, ASKS_BACK, cleanupDue, runCleanup, threadBusy } from './cleanup.js';
 
 const { App, LogLevel, SocketModeReceiver } = bolt;
 const store = createStore(path.join(config.dataDir, 'state.json'));
@@ -201,7 +201,7 @@ async function incoming({ channel, ts, threadTs, user, text = '', files, caughtU
   }
   // "clean up": fold this thread into one summary message now (src/cleanup.js), no Claude run.
   // A short "that's good" in a thread after a finished answer means the same thing.
-  const doneReply = Boolean(threadTs && config.userToken && t.closable && !running.has(k) && !t.pending.length && !t.inflight && !t.finalPending && DONE_REPLY.test(clean));
+  const doneReply = Boolean(threadTs && config.userToken && t.closable && !running.has(k) && !threadBusy(t) && DONE_REPLY.test(clean));
   if ((CLEANUP_COMMAND.test(clean) || doneReply) && !scope && !config.cleanUp) {
     // Clean Up is off (the default): nothing is ever deleted and nothing new is posted. A "that's good"
     // gets a ✅ and no run; "clean up" gets the deny emoji (CLEAN_UP=1 turns it on).
@@ -518,7 +518,8 @@ async function runJob(k, t) {
   else if (res.timedOut) text = `I ran out of time (${timeoutMin} min) before finishing. Last thing I was doing: ${lastStep || 'unknown'}. Reply \`continue\` and I'll keep going.\n\n${text}`;
   const { files, skipped } = collectOutbox(outbox);
   if (skipped.length) text += `\n\n_Couldn't attach: ${skipped.join('; ')}_`;
-  if (res.denials?.length) text += `\n\n_Blocked by permissions: ${[...new Set(res.denials.map((d) => d.tool_name))].join(', ')}_`;
+  // Never in the reply (Mitchell 2026-11-30: no permission status lines): denied tools go to the log only.
+  if (res.denials?.length) log(`[job] ${k} denied tools: ${deniedTools(res.denials)}`);
 
   const ok = res.ok && !res.timedOut && !res.stopped;
   // A run that already posted with a Slack tool and ends on a silent token sends nothing more (it once posted "@Mitchell NO_REPLY").
@@ -714,7 +715,7 @@ function pump() {
 // Finished conversations fold into one summary message (src/cleanup.js), one thread at a time.
 let cleaning = false;
 // Nothing running, queued or waiting to post: safe to exit and let the service restart us.
-const idle = () => running.size === 0 && activeRuns() === 0 && !lessonsBusy && !cleaning && Object.values(state.threads).every((t) => !t.pending.length && !t.inflight && !t.finalPending);
+const idle = () => running.size === 0 && activeRuns() === 0 && !lessonsBusy && !cleaning && Object.values(state.threads).every((t) => !threadBusy(t));
 const cleaningKeys = new Set();
 async function cleanupTick() {
   if (cleaning || !config.cleanUp || !config.userToken) return;
@@ -870,10 +871,9 @@ async function main() {
     // A run cut off by a crash with nothing to resume never got its end: close it (see the echo check).
     // Its last activity is the best guess at when it stopped, so asks sent while the bot was down still count.
     if (!t.inflight?.length && t.lastRun && !t.lastRun.end) t.lastRun.end = Math.max(t.lastRun.start, Math.min(t.lastActivity || Date.now(), Date.now()));
-    if (t.inflight?.length) {
-      t.pending = [...t.inflight.map((m) => ({ ...m, resumed: true, queuedAt: 0 })), ...t.pending];
-      t.inflight = null;
-    }
+    if (t.inflight?.length) t.pending = [...t.inflight.map((m) => ({ ...m, resumed: true, queuedAt: 0 })), ...t.pending];
+    // Also clears an empty list left in the state file.
+    t.inflight = null;
   }
   store.save();
 

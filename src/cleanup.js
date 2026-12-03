@@ -30,10 +30,14 @@ export const DONE_REPLY = new RegExp(`^((oh|ok|okay|yes|yep|yeah)[, ]+)?${DONE_W
 // The answer leaves something open ("want me to post it?", "reply yes and I'll send it"): a short "ok" then means go ahead.
 export const ASKS_BACK = /\?|\b(want me to|should i|shall i|let me know|reply (yes|ok|done|go)|confirm)\b/i;
 
+// Work queued, running or waiting to post. An empty inflight list is nothing: read as work, it kept the bot from
+// ever being idle, so it could never restart into a new build.
+export const threadBusy = (t) => Boolean(t.pending?.length || t.inflight?.length || t.finalPending);
+
 // Ready to clean (or to finish a cleanup that was cut off).
 export function cleanupDue(t, { now = Date.now(), afterMin, running = false }) {
   if (running || t.guest || !t.askTs?.length) return false;
-  if (t.pending?.length || t.inflight || t.finalPending) return false;
+  if (threadBusy(t)) return false;
   if (t.cleanup || t.cleanupNow) return true;
   return afterMin != null && t.lastOk === true && now - (t.lastActivity || 0) >= afterMin * 60_000;
 }

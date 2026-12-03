@@ -2,6 +2,7 @@
 // Claude Code reads just the first 25KB / 200 lines of MEMORY.md, so without this new rules silently fall off the end.
 // One Claude run merges duplicates, retires notes about things that are gone, links related notes and keeps the
 // index under budget. The memory folder is backed up first (data/memory-backups, last 14 kept), so a bad night undoes.
+// After the run the backup is compared with the folder in code: see auditTidy.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +41,34 @@ export function backupMemory(memoryDir, backupRoot, stamp = new Date().toISOStri
   return dest;
 }
 
+// What the run did to the feedback memories (the owner's corrections), read from the files and not from the model's own summary.
+export function feedbackChanges(backupDir, memoryDir) {
+  const read = (d, f) => (fs.existsSync(path.join(d, f)) ? fs.readFileSync(path.join(d, f), 'utf8') : null);
+  const deleted = []; const changed = [];
+  for (const f of fs.readdirSync(backupDir).filter((n) => /^feedback_.*\.md$/.test(n)).sort()) {
+    const before = read(backupDir, f); const after = read(memoryDir, f);
+    if (after == null) deleted.push({ file: f, before });
+    else if (after !== before) changed.push({ file: f, before, after });
+  }
+  return { deleted, changed };
+}
+
+// Deleted corrections are kept for good in data/memory-retired (the backups only last 14 nights), and every deleted or
+// changed one is logged in full, so a rule the tidy lost can be found and put back.
+export function auditTidy(backupDir, memoryDir, retiredRoot, log = () => {}) {
+  const { deleted, changed } = feedbackChanges(backupDir, memoryDir);
+  const stamp = path.basename(backupDir);
+  for (const d of deleted) {
+    fs.mkdirSync(retiredRoot, { recursive: true });
+    let dest = path.join(retiredRoot, `${stamp}_${d.file}`);
+    if (fs.existsSync(dest) && fs.readFileSync(dest, 'utf8') !== d.before) dest = dest.replace(/\.md$/, `-${Date.now()}.md`);
+    fs.writeFileSync(dest, d.before);
+    log(`[memory] tidy deleted ${d.file} (kept at ${dest}):\n${d.before}`);
+  }
+  for (const c of changed) log(`[memory] tidy changed ${c.file}. Before:\n${c.before}\nAfter:\n${c.after}`);
+  return { deleted: deleted.map((d) => d.file), changed: changed.map((c) => c.file) };
+}
+
 export async function tidyMemory({ config, log = () => {} }) {
   const index = memoryIndexPath(config.workdir);
   const dir = path.dirname(index);
@@ -58,7 +87,14 @@ export async function tidyMemory({ config, log = () => {} }) {
       return { ok: false, restored: true };
     }
     log(`[memory] tidy ${run.ok ? 'done' : 'failed'}: index ${before} -> ${after} bytes. ${(run.text || '').replace(/\s+/g, ' ').slice(0, 600)}`);
-    return { ok: run.ok, before, after, text: run.text };
+    let audit = null;
+    try {
+      audit = auditTidy(backup, dir, path.join(config.dataDir, 'memory-retired'), log);
+      log(`[memory] tidy feedback memories: ${audit.deleted.length} deleted, ${audit.changed.length} changed`);
+    } catch (err) {
+      log(`[memory] tidy audit failed: ${err.message}`);
+    }
+    return { ok: run.ok, before, after, text: run.text, audit };
   } catch (err) {
     log(`[memory] tidy failed: ${err.message}`);
     return { ok: false };

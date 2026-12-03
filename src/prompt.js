@@ -97,11 +97,24 @@ export async function gatherContext(client, t, msgs, { botUserId, ownerId, owner
       sections.push(`${label} (read it before acting: it is what "this", "it" or "that" in the ask refers to):\n${renderContext(fresh, { ...opts, names })}`);
     }
     for (const m of [...thread, ...msgs]) if (Number(m.ts) > Number(newest)) newest = m.ts;
+    const where = await channelLine(client, t.channel);
+    if (where && sections.length) sections.unshift(where);
     return { text: sections.join('\n\n'), newest };
   } catch (err) {
     log(`[context] ${t.channel}:${t.threadTs} could not read the thread: ${err.data?.error || err.message}`);
     return { text: '', newest: t.contextTs };
   }
+}
+
+// Which channel the ask is in and who can read it, so rules like "contracts only in internal sales
+// chats" can be followed without a lookup. Empty for DMs or when Slack can't say.
+async function channelLine(client, channel) {
+  if (!channel || channel.startsWith('D')) return '';
+  const c = (await client.conversations.info?.({ channel }).catch(() => null))?.channel;
+  if (!c) return '';
+  if (c.is_mpim) return 'This is a group DM.';
+  const shared = c.is_ext_shared || c.is_shared ? ', shared with people outside Shown (Slack Connect)' : '';
+  return `This is #${c.name} (${c.is_private ? 'private' : 'public'} channel${shared}).`;
 }
 
 export function buildPrompt(config, t, msgs, context = '') {

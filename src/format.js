@@ -100,6 +100,11 @@ export function explainingChars(text) {
     .trim().length;
 }
 
+// The tools a run was denied, each once, for the log line (never shown in Slack).
+export function deniedTools(denials = []) {
+  return [...new Set(denials.map((d) => d?.tool_name).filter(Boolean))].join(', ');
+}
+
 export function describeTool(name, input = {}) {
   const short = (s, n = 80) => {
     const t = String(s ?? '').replace(/\s+/g, ' ').trim();

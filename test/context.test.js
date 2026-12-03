@@ -96,3 +96,12 @@ test('team mode labels who asked instead of calling it the owner\'s ask', () => 
   assert.match(p, /The ask \(tagging you\):\nFrom <@UTONY>: find time/);
   assert.doesNotMatch(p, /Mitchell's ask/);
 });
+
+test('a channel ask says which channel it is and whether outsiders can read it', async () => {
+  const client = { ...fakeClient([{ ts: '30', user: 'UMAE', text: 'is a video review in scope?' }, { ts: '31', user: 'UOWN', text: '<@UBOT> check the sow' }]) };
+  client.conversations.info = async () => ({ channel: { name: 'sales-general', is_private: true, is_ext_shared: true } });
+  const ctx = await gatherContext(client, { channel: 'C9', threadTs: '30' }, [{ ts: '31' }], who);
+  assert.match(ctx.text, /^This is #sales-general \(private channel, shared with people outside Shown/);
+  const dm = await gatherContext(fakeClient([{ ts: '30', user: 'UMAE', text: 'hi' }]), { channel: 'D9', threadTs: '30' }, [{ ts: '31' }], who);
+  assert.doesNotMatch(dm.text, /This is #/);
+});
