@@ -34,16 +34,6 @@ When a teammate posts a recap or message in a client launch channel (Slack Conne
 
 Every Sunday at `PRIORITIES_HOUR` (New York, default 11) one Opus run reads your last week of Slack asks, your DM with your PM/EA (`PRIORITIES_DM`, name `PRIORITIES_FOR_NAME`), ShownRoom and Lumen, checks last week's priorities against what got done, and DMs you a suggested priorities message for them: a short note on what moved and what stalled, then the message itself, ready to paste. Reply in that thread with changes, or "draft it" and it saves it as a Slack draft in their DM (sent only if you say send). State `data/priorities.json`, one run per Sunday. Off unless `PRIORITIES_ENABLED=1`.
 
-## Sweeper DMs
-
-The ShownRoom cleanup and the questions waiting on you, sent as one DM per item so each has its own thread. Off unless `SWEEPER_ENABLED=1`.
-
-- **Weekdays at `SWEEPER_HOURS` (New York, default 12):** one Opus run (`SWEEPER_TIMEOUT_MIN`, default 90) reads ShownRoom, the launch calendar and Slack, and writes up to `SWEEPER_MAX` items to `data/sweeper/<day>-<hour>/result.json`: launch dates that don't match the calendar, late or blocked work nobody followed up on, launches with no owner or missing narrative/strategy docs, plus questions and escalations sent to you that you haven't answered. It skips anything already flagged in the last 3 days.
-- **Each item is a DM:** a reminder ("can i send this in #channel to these people?" + the message) or a call (who asked, the link, the recommended call, and the reply). Every item links its source; client and Slack Connect channels are never targets.
-- **ShownRoom items waiting on you:** off unless `SWEEPER_SHOWNROOM=1`. tickets in Management Review and comments that tag you that you haven't answered (checked against your own later comments, not read/unread), each with the ask, the linked docs, a call and a suggested ticket reply. Reply in the thread with yes, a change, or just your own answer: the bot posts it as your comment on the ticket (ShownRoom connector), tags the askers and assignees, and marks those notifications read. Set `SWEEPER_HOURS=12,17` for a second, end-of-day pass so nothing waits 12 hours.
-- **Reply in its thread:** "yes" sends it from your account (Slack connector) exactly as written; anything else is the change to make before it sends; "no" skips it on the spot and it never comes back. Unanswered items can return after `SWEEPER_REPEAT_DAYS` (default 3).
-- Dry run on today's real data without posting: `npm run sweeper`.
-
 ## Sales concepts
 
 Three proven launch concepts in a prospect call's brief doc, before the call. Off unless `SALES_CONCEPTS_ENABLED=1`.

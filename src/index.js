@@ -330,7 +330,7 @@ function route(ev) {
   if (outsider) return; // people from other orgs (Slack Connect) never reach the bot
   if (handleComms(ev)) return;
   if (handleJoinGroup(ev)) return;
-  if (addons.intercept?.(ev)) { // an add-on answered it without a Claude run (a sweeper "no")
+  if (addons.intercept?.(ev)) { // an add-on answered it without a Claude run
     store.markSeen(ev.ts); // so catch-up never replays it as a task (or as a missed live event)
     return;
   }
@@ -352,6 +352,23 @@ async function runJob(k, t) {
   t.inflight = msgs;
   t.lastRun = { start: Date.now() - 5_000, end: null };
   store.save();
+
+  // Another program shares this bot's Slack user and its threads (THREAD_LOCK_DIR). If it took these asks before a tag
+  // was edited in and has replied since, add the finished reaction and post nothing instead of answering twice.
+  const asksTs = msgs.map((m) => m.ts);
+  if (threadLock.takenElsewhere(config.threadLockDir, t.channel, asksTs)) {
+    const thread = await safe(() => client.conversations.replies({ channel: t.channel, ts: t.threadTs || asksTs[0], oldest: asksTs[0], inclusive: true, limit: 200 }), 'replies');
+    if (threadLock.repliedAfter(thread?.messages, botUserId, asksTs)) {
+      log(`[job] ${k} skipped: the other program already answered it in the thread`);
+      if (t.reactTs) safe(() => client.reactions.remove({ channel: t.channel, timestamp: t.reactTs, name: 'hourglass_flowing_sand' }), 'unreact');
+      t.finalPending = { text: '', ok: true, silent: true, inPlace: false, msgTs: [t.reactTs || asksTs[0]].filter((ts) => /^\d+\.\d+$/.test(ts || '')), base: '', footer: '', posted: 0, files: [], uploaded: 0 };
+      t.inflight = null;
+      t.lastRun.end = Date.now();
+      store.save();
+      await deliver(t);
+      return;
+    }
+  }
 
   // Restarts are invisible to the owner: a resumed job just carries on under the same status line.
   const offline = msgs.some((m) => m.caughtUp && !m.resumed);

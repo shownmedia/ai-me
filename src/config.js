@@ -165,24 +165,6 @@ export const config = {
   // Draft watch (src/draft-watch.js): creators whose live post isn't their draft, flagged in #influencers-general.
   // Runs with the recaps (same Lumen key). DRAFT_WATCH=off stops it.
   draftWatch: { enabled: !/^(off|0|false|no)$/i.test(env.DRAFT_WATCH || ''), channel: env.DRAFT_WATCH_CHANNEL || 'C0AMVPTGTHP' },
-  // Sweeper DMs (src/sweeper.js): off unless SWEEPER_ENABLED=1. Hours are New York, weekdays.
-  sweeper: {
-    enabled: /^(1|true|yes)$/i.test(env.SWEEPER_ENABLED || ''),
-    hours: String(env.SWEEPER_HOURS || '12').split(',').map((h) => h.trim()).filter(Boolean).map(Number).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23),
-    max: Number(env.SWEEPER_MAX) > 0 ? Number(env.SWEEPER_MAX) : 15,
-    repeatDays: Number(env.SWEEPER_REPEAT_DAYS) >= 0 && env.SWEEPER_REPEAT_DAYS ? Number(env.SWEEPER_REPEAT_DAYS) : 3,
-    // ShownRoom tickets waiting on the owner with a suggested ticket reply: off unless SWEEPER_SHOWNROOM=1
-    // (Mitchell 2026-11-11: those drafts were always bad).
-    shownroom: /^(1|true|yes|on)$/i.test(env.SWEEPER_SHOWNROOM || ''),
-    // ShownRoom cleanup reminders (section 1 of the sweep): on unless SWEEPER_CLEANUP=0. Mitchell 2026-11-15: the
-    // daily ShownRoom check-in thread in #launches-bots (~/launch-routines) posts these without a DM to approve.
-    cleanup: !/^(0|false|no|off)$/i.test(env.SWEEPER_CLEANUP || ''),
-    channel: env.SWEEPER_CHANNEL || '',
-    example: env.SWEEPER_EXAMPLE || '',
-    // Slack ids never tagged in a sweeper message (on top of the names in src/sweeper.js NEVER_TAG).
-    neverTag: String(env.SWEEPER_NEVER_TAG || '').split(',').map((s) => s.trim()).filter(Boolean),
-    timeoutMin: Number(env.SWEEPER_TIMEOUT_MIN || 90),
-  },
   // Weekly priorities (src/priorities.js): off unless PRIORITIES_ENABLED=1. Sundays at PRIORITIES_HOUR (New York),
   // the owner gets a suggested priorities message for their PM/EA (PRIORITIES_FOR_NAME, DM channel PRIORITIES_DM).
   priorities: {

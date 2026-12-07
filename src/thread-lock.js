@@ -52,3 +52,18 @@ export function release(dir, k) {
     fs.unlinkSync(path.join(dir, `${base(k)}.${OWNER}`));
   } catch {}
 }
+
+// An ask tagged by an edit: the other program may already have answered its untagged first version. Mathias added
+// the tag to a reply under a ShownRunner call offer that the call-setter was already answering, and both posted
+// times (2026-12-07). The other program marks each message it takes as <dir>/taken/<channel>_<ts>; no marker means
+// it never had the ask, so the bot answers.
+export function takenElsewhere(dir, channel, asksTs) {
+  return Boolean(dir && asksTs.length && asksTs.every((ts) => fs.existsSync(path.join(dir, 'taken', `${channel}_${ts}`))));
+}
+
+// True when the bot (botUserId, the Slack user both programs post as) has a message in the thread newer than every ask.
+export function repliedAfter(messages, botUserId, asksTs) {
+  if (!botUserId || !asksTs.length) return false;
+  const newest = Math.max(...asksTs.map(Number));
+  return (messages || []).some((m) => m.user === botUserId && !m.subtype && Number(m.ts) > newest);
+}
