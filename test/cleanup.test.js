@@ -219,3 +219,26 @@ test('Clean Up is off unless CLEAN_UP=1, so nothing is deleted by default', asyn
   assert.equal(cleanUp('1'), 'true');
   assert.equal(cleanUp('off'), 'false');
 });
+
+test('a summary message that is gone drops the cleanup instead of retrying forever', async () => {
+  const t = { channel: 'D1', threadTs: '1.0', sessionId: 'sess', askTs: ['1.0', '1.3'], pending: [], lastOk: true };
+  const { client, calls } = fakeSlack(dmThread);
+  client.chat.update = async () => {
+    throw Object.assign(new Error('x'), { data: { error: 'message_not_found' } });
+  };
+  const logs = [];
+  const r = await runCleanup({ client, config: cfg(), t, botUserId: BOT, log: (s) => logs.push(s) });
+  assert.equal(r.done, false);
+  assert.equal(calls.deleted.length, 0, 'nothing deleted');
+  assert.equal(t.cleanup, null, 'pump() can run new asks in this thread again');
+  assert.deepEqual(t.askTs, ['1.0', '1.3'], 'asks kept');
+  assert.equal(cleanupDue(t, { afterMin: 60, now: Date.now() + 1e9 }), false, 'not retried every minute');
+  assert.match(logs[0], /message_not_found/);
+
+  client.chat.update = async () => {
+    throw Object.assign(new Error('x'), { data: { error: 'ratelimited' } });
+  };
+  const t2 = { channel: 'D1', threadTs: '1.0', sessionId: 'sess2', askTs: ['1.0', '1.3'], pending: [] };
+  await assert.rejects(runCleanup({ client, config: cfg(), t: t2, botUserId: BOT }));
+  assert.ok(t2.cleanup, 'a transient error keeps the plan to resume');
+});

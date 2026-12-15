@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { windowsClaude } from './claude.js';
 import { parseLinks } from './format.js';
+import { parseNameFixes } from './names.js';
 
 const env = process.env;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -92,6 +93,7 @@ export const config = {
   // comma-separated ids or names that are never tagged this way.
   tagNames: /^(1|true|yes|on)$/i.test(env.TAG_NAMES || ''),
   tagNamesSkip: String(env.TAG_NAMES_SKIP || '').split(',').map((s) => s.trim()).filter(Boolean),
+  nameFixes: parseNameFixes(env.NAME_FIXES), // names that go out misspelled: `Wrong:Right,...` (src/names.js)
   // A file describing how the owner wants the bot to sound (their own phrases, before/after examples).
   // Added to the end of the system prompt on every run, so it wins over the general rules.
   voiceFile: (env.VOICE_FILE || '').replace(/^~/, os.homedir()),
@@ -211,6 +213,8 @@ export const config = {
     postHour: Number(env.GAME_TAPE_POST_HOUR || 17),
     postTime: env.GAME_TAPE_POST_TIME || '10:30',
     timeoutMin: Number(env.GAME_TAPE_TIMEOUT_MIN || 240),
+    // Mitchell's standing review notes; the Friday run reads it, review runs add to it.
+    lessons: env.GAME_TAPE_LESSONS || path.join(os.homedir(), '.shown', 'game-tape', 'LESSONS.md'),
     teamId: '',
   },
   // Weekly hiring tape: the same loop over the hiring team's recorded candidate calls (ATS).
@@ -226,6 +230,7 @@ export const config = {
     atsUrl: env.ATS_URL || '',
     standard: env.HIRING_TAPE_STANDARD || path.join(os.homedir(), '.shown', 'hiring-tape', 'STANDARD.md'),
     renderer: env.HIRING_TAPE_RENDERER || path.join(os.homedir(), '.shown', 'hiring-tape', 'render.py'),
+    lessons: env.HIRING_TAPE_LESSONS || path.join(os.homedir(), '.shown', 'hiring-tape', 'LESSONS.md'),
     teamId: '',
   },
   // !comms: one reminder for DMs ("take it to a channel") and one for channels ("reply in threads").

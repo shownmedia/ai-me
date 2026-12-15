@@ -122,6 +122,8 @@ async function unping(client, text) {
 
 // Errors that mean the user token can't delete the owner's messages at all: retrying won't help.
 const TOKEN_BROKEN = /invalid_auth|not_authed|token_revoked|token_expired|account_inactive|missing_scope|cant_delete_message/;
+// Errors that mean the summary message can never be edited: retrying won't help.
+const EDIT_GONE = /message_not_found|channel_not_found|is_archived|not_in_channel|cant_update_message|edit_window_closed/;
 
 // Runs (or resumes) one thread's cleanup. `dryRun` returns the plan and summary without changing anything.
 // Returns { done, plan, summary } and never throws on Slack errors for single messages.
@@ -163,7 +165,18 @@ export async function runCleanup({ client, config, t, botUserId, save = () => {}
   const c = t.cleanup;
   if (!c.edited) {
     // Editing is safe to repeat, so a restart right after it just edits again.
-    await client.chat.update({ channel: t.channel, ts: c.plan.edit, text: c.summary });
+    try {
+      await client.chat.update({ channel: t.channel, ts: c.plan.edit, text: c.summary });
+    } catch (err) {
+      const why = err.data?.error || err.message;
+      if (!EDIT_GONE.test(why)) throw err;
+      // The message (or channel) is gone for good: retrying every minute would also keep pump() off this
+      // thread. Nothing was deleted yet, so drop the plan, keep the asks, and wait for the next OK run.
+      log(`[cleanup] ${t.channel}:${t.threadTs} can't edit ${c.plan.edit} (${why}): skipped, asks kept`);
+      Object.assign(t, { cleanup: null, cleanupNow: false, lastOk: false });
+      save();
+      return { done: false, plan: c.plan };
+    }
     c.edited = true;
     // With EDIT_IN_PLACE, later answers in this thread are added under the summary.
     t.summaryTs = c.plan.edit;

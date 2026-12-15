@@ -48,6 +48,17 @@ function serve(html) {
   });
 }
 
+// True once the file exists with a size that held still for one poll, false after waitMs.
+export async function screenshotWritten(file, waitMs = 30_000, stepMs = 100) {
+  let last = -1;
+  for (const end = Date.now() + waitMs; Date.now() < end; await new Promise((r) => setTimeout(r, stepMs))) {
+    const size = fs.existsSync(file) ? fs.statSync(file).size : -1;
+    if (size > 0 && size === last) return true;
+    last = size;
+  }
+  return false;
+}
+
 async function renderImage(a, outbox) {
   const name = safeName(a.filename, ['png']);
   if (!name) throw new Error('filename must be a plain name ending in .png');
@@ -63,11 +74,13 @@ async function renderImage(a, outbox) {
   try {
     await new Promise((resolve, reject) => {
       const args = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--screenshot=${out}`, `http://127.0.0.1:${server.address().port}/`];
-      execFile(chrome, args, { timeout: 60_000 }, (err) => (fs.existsSync(out) ? resolve() : reject(err || new Error('Chrome made no image'))));
+      execFile(chrome, args, { timeout: 60_000 }, (err) => (err && !fs.existsSync(out) ? reject(err) : resolve()));
     });
+    // On Windows chrome.exe can exit before its headless child has written the screenshot, so wait for the file.
+    if (!(await screenshotWritten(out))) throw new Error('Chrome made no image');
   } finally {
     server.close();
-    fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 }); // Chrome's child may still hold the profile on Windows
   }
   return `Saved ${name} (${width}x${height}) at ${out}. It is uploaded into the thread after your reply; Read that path to check it first.`;
 }

@@ -3,13 +3,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshMessages, renderContext } from './context.js';
+import { namesPrompt } from './names.js';
 
 export function loadSystemPrompt(config) {
   let voice = '';
   try {
     if (config.voiceFile) voice = `\n\n${fs.readFileSync(config.voiceFile, 'utf8').trim()}\n`;
   } catch {} // no voice file: the general rules stand
-  return (fs.readFileSync(config.systemPromptFile || path.join(config.root, 'prompts/system.md'), 'utf8') + voice)
+  const names = namesPrompt(config.nameFixes);
+  return (fs.readFileSync(config.systemPromptFile || path.join(config.root, 'prompts/system.md'), 'utf8') + (names ? `\n${names}\n` : '') + voice)
     .replace(/\{\{(\w+)\}\}/g, (_, k) => ({ BOT_NAME: config.botName, OWNER_NAME: config.ownerName, WORKDIR: config.workdir })[k] ?? '');
 }
 

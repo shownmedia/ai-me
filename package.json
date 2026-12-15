@@ -14,7 +14,8 @@
     "launch-watch": "node --env-file=.env bin/launch-watch.js",
     "concepts": "node --env-file=.env bin/sales-concepts.js",
     "next-steps": "node --env-file=.env bin/next-steps.js",
-    "cleanup": "node --env-file=.env bin/cleanup.js"
+    "cleanup": "node --env-file=.env bin/cleanup.js",
+    "dm": "node --env-file=.env bin/dm.js"
   },
   "repository": {
     "type": "git",

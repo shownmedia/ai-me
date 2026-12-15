@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { threadsToReview, ownerAsks, parseLessons, formatLessons, savePrompt, lessonsPrompt, lessonsDue, memoryIndexPath, LESSONS_HEADER } from '../src/lessons.js';
+import { reviewLessons, threadsToReview, ownerAsks, parseLessons, formatLessons, savePrompt, lessonsPrompt, lessonsDue, memoryIndexPath, LESSONS_HEADER } from '../src/lessons.js';
 
 test('reviews recent, started, non-guest threads only', () => {
   const now = Date.now();
@@ -57,4 +57,19 @@ test('writing corrections and standing rules count as lessons', () => {
   const p = lessonsPrompt(['t'], '', 'Sam');
   assert.match(p, /going forward/);
   assert.match(p, /two or more threads/);
+});
+
+test('a review with no answer from Claude reports failed instead of zero lessons', async () => {
+  const now = Date.now();
+  const posted = [];
+  const client = {
+    conversations: { replies: async () => ({ messages: [{ user: 'UOWNER', ts: String(now / 1000), text: 'a' }, { user: 'UOWNER', ts: String(now / 1000 + 1), text: 'no, b' }] }) },
+    chat: { postMessage: async (m) => posted.push(m) },
+  };
+  const config = { claudeBin: '/nonexistent/claude', ownerId: 'UOWNER', ownerName: 'Owner', workdir: '/nonexistent-workdir', lessonsDm: true };
+  const state = { threads: { a: { channel: 'D1', threadTs: '1.0', lastActivity: now, started: true } } };
+  const r = await reviewLessons({ client, config, state, botUserId: 'UBOT', since: now - 86400_000 });
+  assert.equal(r.failed, true);
+  assert.deepEqual(r.lessons, []);
+  assert.equal(posted.length, 0);
 });

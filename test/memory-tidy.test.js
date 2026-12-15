@@ -56,7 +56,9 @@ test('a tidy run that deletes a correction leaves it in data/memory-retired', as
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tidy-'));
   const workdir = path.join(tmp, 'work'); const home = path.join(tmp, 'home'); const dataDir = path.join(tmp, 'data');
   fs.mkdirSync(workdir);
-  const prevHome = process.env.HOME; process.env.HOME = home;
+  // os.homedir() reads HOME on Mac/Linux and USERPROFILE on Windows: point both at tmp so the test never writes in the real ~/.claude.
+  const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home; process.env.USERPROFILE = home;
   try {
     const { memoryIndexPath } = await import('../src/lessons.js');
     const dir = path.dirname(memoryIndexPath(workdir));
@@ -64,8 +66,10 @@ test('a tidy run that deletes a correction leaves it in data/memory-retired', as
     fs.writeFileSync(path.join(dir, 'MEMORY.md'), '- [Fo](feedback_fo.md)\n- [Keep](feedback_keep.md)\n');
     fs.writeFileSync(path.join(dir, 'feedback_fo.md'), 'Client name is "Fo".');
     fs.writeFileSync(path.join(dir, 'feedback_keep.md'), 'keep');
-    const bin = path.join(tmp, 'claude');
-    fs.writeFileSync(bin, `#!/bin/sh\nrm "${path.join(dir, 'feedback_fo.md')}"\necho '{"type":"result","subtype":"success","is_error":false,"result":"retired fo"}'\n`, { mode: 0o755 });
+    // A node script, not a #!/bin/sh one: Windows can't run a shell script as a program.
+    const script = path.join(tmp, 'claude.cjs');
+    fs.writeFileSync(script, `require('fs').rmSync(${JSON.stringify(path.join(dir, 'feedback_fo.md'))});\nconsole.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'retired fo' }));\n`);
+    const bin = [process.execPath, script];
     const lines = [];
     const res = await tidyMemory({ config: { workdir, dataDir, ownerName: 'Mitchell', claudeBin: bin }, log: (l) => lines.push(l) });
     assert.deepEqual(res.audit, { deleted: ['feedback_fo.md'], changed: [] });
@@ -74,6 +78,9 @@ test('a tidy run that deletes a correction leaves it in data/memory-retired', as
     assert.equal(fs.readFileSync(path.join(dataDir, 'memory-retired', kept[0]), 'utf8'), 'Client name is "Fo".');
     assert.ok(lines.some((l) => l.includes('1 deleted, 0 changed')));
   } finally {
-    process.env.HOME = prevHome;
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });

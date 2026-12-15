@@ -25,6 +25,7 @@ import { toMrkdwn, chunk, editedReply, newMessage, lowercase, explainingChars, d
 import { loadSystemPrompt, guestPrompt, readerPrompt, ownerInGuestPrompt, buildPrompt, gatherContext } from './prompt.js';
 import { loadAddons } from './extensions.js';
 import { updateDue, selfUpdate } from './update.js';
+import { fixNames, namesPrompt } from './names.js';
 import { CLEANUP_COMMAND, DONE_REPLY, ASKS_BACK, cleanupDue, runCleanup, threadBusy } from './cleanup.js';
 
 const { App, LogLevel, SocketModeReceiver } = bolt;
@@ -39,13 +40,17 @@ if (receiver.client.webClient) receiver.client.webClient.retryConfig = config.co
 else console.log('[boot] could not cap the Slack reconnect retry: @slack/socket-mode changed');
 const app = new App({ token: config.botToken, receiver, logLevel: LogLevel.WARN });
 const client = app.client;
-// Every message the bot writes goes through voice(), so a style setting (LOWERCASE) applies everywhere.
-const voice = (text) => (config.lowercase ? lowercase(text) : text);
+// Every message the bot writes goes through voice(), so a style setting (LOWERCASE) and the known
+// name spellings (NAME_FIXES) apply everywhere.
+const voice = (text) => (config.lowercase ? lowercase(fixNames(text, config.nameFixes)) : fixNames(text, config.nameFixes));
 // TAG_NAMES=1: a teammate's plain name becomes a real tag in every message (src/tag-names.js).
 const tagger = config.tagNames ? createTagger(client, { skip: config.tagNamesSkip, log: (...a) => console.log(new Date().toISOString(), ...a) }) : null;
 for (const method of ['postMessage', 'update', 'postEphemeral']) {
   const original = client.chat[method].bind(client.chat);
-  client.chat[method] = async (args) => original({ ...args, text: voice(tagger && args.text ? await tagger(args.text, args.channel) : args.text) });
+  client.chat[method] = async (args) => {
+    const text = fixNames(args.text, config.nameFixes); // before tagging, so a misspelled name is tagged as the right person
+    return original({ ...args, text: voice(tagger && text ? await tagger(text, args.channel) : text) });
+  };
 }
 let botUserId = '';
 let teamId = '';
@@ -411,6 +416,8 @@ async function runJob(k, t) {
   };
   const estimate = estimateTask({ bin: config.claudeBin, task: msgs.map((m) => m.text).join('\n') });
   estimate.then((e) => {
+    // Paired with this run's `[job] … finished` line to calibrate ESTIMATE_PROMPT's anchors.
+    log(`[estimate] ${k} ${e.minutes ?? '-'} ${e.model ?? '-'}`);
     etaMin = e.minutes;
     showStatus();
   });
@@ -911,7 +918,7 @@ async function main() {
   addons.start({
     client,
     runClaude,
-    claudeOpts: { bin: config.claudeBin, permissionMode: config.permissionMode, chrome: config.chrome, extraArgs: config.claudeExtraArgs, disallowedTools: SELF_PROTECT, env: RUN_ENV },
+    claudeOpts: { bin: config.claudeBin, permissionMode: config.permissionMode, chrome: config.chrome, extraArgs: config.claudeExtraArgs, disallowedTools: SELF_PROTECT, env: RUN_ENV, systemPrompt: namesPrompt(config.nameFixes) },
     enqueue: (m) => incoming({ ...m, defer: true }),
     pump,
     botUserId: () => botUserId,
@@ -940,7 +947,22 @@ async function main() {
       store.save();
       lessonsBusy = true;
       reviewLessons({ client, config, state, botUserId, since: Date.now() - 24 * 3600_000, log })
-        .then(() => (config.memoryTidy ? tidyMemory({ config, log }) : null))
+        .then((r) => {
+          // No answer from Claude (timeout, crash): give the day back so the next tick retries, 3 tries a day
+          // (counted in state, so a restart doesn't reset it). The memory tidy waits for the retry.
+          if (r?.failed) {
+            const tries = state.lessonsFails?.date === today ? state.lessonsFails.n + 1 : 1;
+            state.lessonsFails = { date: today, n: tries };
+            store.save();
+            if (tries < 3) {
+              log(`[lessons] no answer, retrying in 10 min (${tries}/3)`);
+              state.lessonsDate = null;
+              store.save();
+              return null;
+            }
+          }
+          return config.memoryTidy ? tidyMemory({ config, log }) : null;
+        })
         .finally(() => { lessonsBusy = false; });
     };
     lessonsTick();

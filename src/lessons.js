@@ -102,6 +102,10 @@ export async function reviewLessons({ client, config, state, botUserId, since, l
       memoryIndex = fs.readFileSync(memoryIndexPath(config.workdir), 'utf8').slice(0, 40_000);
     } catch {}
     const answer = await askClaude({ bin: config.claudeBin, prompt: lessonsPrompt(transcripts, memoryIndex, config.ownerName), model: 'sonnet', timeoutMs: 180_000 });
+    if (answer == null) {
+      log(`[lessons] ${transcripts.length} threads, no answer from Claude`);
+      return { text: null, lessons: [], failed: true };
+    }
     const lessons = parseLessons(answer, transcripts.length);
     log(`[lessons] ${transcripts.length} threads reviewed, ${lessons.length} lessons`);
     if (!lessons.length) return { text: null, lessons };

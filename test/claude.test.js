@@ -339,7 +339,8 @@ test('limited runs can make image files in their outbox and read them back, noth
 });
 
 test('render-mcp: safe names, public https only, renders a png into the outbox', async () => {
-  const { safeName, publicHttps, chromePath, handle } = await import('../bin/render-mcp.js');
+  const { safeName, publicHttps, chromePath, handle, screenshotWritten } = await import('../bin/render-mcp.js');
+  assert.equal(await screenshotWritten(path.join(os.tmpdir(), 'never-written.png'), 300, 50), false);
   assert.equal(safeName('../../etc/chart.png', ['png']), 'chart.png');
   assert.equal(safeName('chart.sh', ['png']), null);
   assert.equal(safeName('.png', ['png']), null);
