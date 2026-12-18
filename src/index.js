@@ -61,6 +61,10 @@ let booted = false; // the startup catch-up is done; later catch-up finds count 
 let missedLive = 0; // owner messages the live connection missed; cleared only by the restart it triggers
 
 const keyOf = (channel, threadTs) => `${channel}:${threadTs}`;
+// PRIVATE_REPLIES=1: outside a 1:1 DM, answers are ephemeral ("only visible to you") for whoever asked, and files
+// go to the asker's DM with the bot, so nobody else in a channel or group DM sees what the bot says.
+const ghost = (t) => config.privateReplies && !String(t.channel).startsWith('D');
+const askerOf = (t) => ((t.guest || config.teamMode) && t.lastAsker ? t.lastAsker : config.ownerId);
 const humanMinutes = (n) => {
   if (n < 60) return `${n} min`;
   const h = Math.round(n / 30) / 2;
@@ -380,7 +384,7 @@ async function runJob(k, t) {
   const opening = config.casualStatus ? `${offline ? 'sorry, i was offline. ' : ''}give me one sec` : offline ? 'Sorry for the wait, I was offline. On it now.' : "Yes, I'm on it.";
   if (t.reactTs) safe(() => client.reactions.remove({ channel: t.channel, timestamp: t.reactTs, name: 'hourglass_flowing_sand' }), 'unreact');
   // EDIT_IN_PLACE: the thread's one message shows the status under what it already says.
-  const inPlace = config.editInPlace && !t.guest;
+  const inPlace = config.editInPlace && !t.guest && !ghost(t);
   if (inPlace && !t.statusTs && t.replyTs) Object.assign(t, { statusTs: t.replyTs, statusBase: t.replyText || '' });
   const withBase = (s) => (t.statusBase ? `${t.statusBase}\n\n${s}` : s);
   if (t.statusBase && t.statusTs) {
@@ -390,7 +394,9 @@ async function runJob(k, t) {
   }
   const status = t.statusTs
     ? { ts: t.statusTs } // an interrupted run (or the thread's one message) already has a status line: reuse it
-    : await safe(() => client.chat.postMessage({ channel: t.channel, thread_ts: t.threadTs, text: opening }), 'post');
+    : ghost(t)
+      ? null // an ephemeral status can't be edited or deleted; the working reaction on the ask shows it's running
+      : await safe(() => client.chat.postMessage({ channel: t.channel, thread_ts: t.threadTs, text: opening }), 'post');
   t.statusTs = status?.ts || null;
   store.save();
   // After the acknowledgement, so the owner sees "on it" as fast as possible.
@@ -623,11 +629,13 @@ async function deliverOnce(t) {
     }
   }
   if (!f.inPlace && !f.silent) try {
-    const parts = chunk(`<@${(t.guest || config.teamMode) && t.lastAsker ? t.lastAsker : config.ownerId}> ${toMrkdwn(f.text)}`);
+    const parts = chunk(ghost(t) ? toMrkdwn(f.text) : `<@${askerOf(t)}> ${toMrkdwn(f.text)}`);
     for (let i = f.posted; i < parts.length; i++) {
-      const r = await client.chat.postMessage({ channel: t.channel, thread_ts: t.threadTs, text: parts[i], unfurl_links: false, unfurl_media: false });
+      const r = ghost(t)
+        ? await client.chat.postEphemeral({ channel: t.channel, user: askerOf(t), thread_ts: t.threadTs, text: parts[i] })
+        : await client.chat.postMessage({ channel: t.channel, thread_ts: t.threadTs, text: parts[i], unfurl_links: false, unfurl_media: false });
       f.posted = i + 1;
-      if (f.track) Object.assign(t, { replyTs: r.ts, replyText: parts[i] }); // later edits go to the new message
+      if (f.track && !ghost(t)) Object.assign(t, { replyTs: r.ts, replyText: parts[i] }); // later edits go to the new message
       store.save();
     }
     if (f.unstatusTs) {
@@ -670,7 +678,10 @@ async function uploadFiles(t, f) {
     const file = files[f.uploaded || 0];
     try {
       if (fs.existsSync(file.path)) {
-        await client.files.uploadV2({ channel_id: t.channel, thread_ts: t.threadTs, file: file.path, filename: file.name });
+        if (ghost(t)) {
+          const dm = await client.conversations.open({ users: askerOf(t) });
+          await client.files.uploadV2({ channel_id: dm.channel.id, file: file.path, filename: file.name });
+        } else await client.files.uploadV2({ channel_id: t.channel, thread_ts: t.threadTs, file: file.path, filename: file.name });
       }
       f.uploaded = (f.uploaded || 0) + 1;
       f.uploadFails = 0;
@@ -682,7 +693,8 @@ async function uploadFiles(t, f) {
       log(`[upload] ${keyOf(t.channel, t.threadTs)} ${file.name} failed (${f.uploadFails}): ${why}`);
       // Permission errors won't fix themselves on a retry; network blips might.
       if (f.uploadFails < 5 && !/missing_scope|not_allowed|not_in_channel|channel_not_found|invalid_auth/.test(why)) return false;
-      await safe(() => client.chat.postMessage({ channel: t.channel, thread_ts: t.threadTs, text: `Couldn't upload ${file.name} here (${why}).` }), 'post');
+      const note = { channel: t.channel, thread_ts: t.threadTs, text: `Couldn't upload ${file.name} here (${why}).` };
+      await safe(() => (ghost(t) ? client.chat.postEphemeral({ ...note, user: askerOf(t) }) : client.chat.postMessage(note)), 'post');
       f.uploaded = (f.uploaded || 0) + 1;
       f.uploadFails = 0;
       store.save();

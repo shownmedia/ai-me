@@ -87,6 +87,8 @@ export const config = {
   // Off by default (Mitchell 2026-11-21: too hard to talk to); ONE_MESSAGE=1 turns it on. The old
   // EDIT_IN_PLACE flag is ignored, so a stale EDIT_IN_PLACE=1 in an .env doesn't bring it back.
   editInPlace: /^(1|true|yes|on)$/i.test(env.ONE_MESSAGE || ''),
+  // Ghost replies: outside a 1:1 DM the answer is only visible to whoever asked; files go to their DM with the bot.
+  privateReplies: /^(1|true|yes|on)$/i.test(env.PRIVATE_REPLIES || ''),
   cleanupAfterMin: /^(off|no|false)$/i.test(env.CLEANUP_AFTER_MIN || '') ? null : Math.max(1, Number(env.CLEANUP_AFTER_MIN || 60)),
   lowercase: /^(1|true|yes)$/i.test(env.LOWERCASE || ''),
   // Turn every teammate's plain name into a real Slack tag in the bot's messages (ShownRunner). TAG_NAMES_SKIP:
@@ -128,6 +130,8 @@ export const config = {
   // A QA run checks and fixes every recap before it posts (src/recap-prompts.js qaPrompt). RECAP_QA=off skips it.
   recapQa: !/^(0|off|false|no)$/i.test(env.RECAP_QA || ''),
   recapsChannel: env.RECAPS_CHANNEL || 'C0C9ML7MKBL',
+  // The new-format recap generator's folder (src/recap-pdf.js); empty = ~/campaign-report, off = post Lumen's own PDF.
+  recapGenerator: env.RECAP_GENERATOR_DIR || '',
   // Who gets asked for a launch's main post when it can't be found: `Name:SlackID,Name:SlackID`,
   // keyed by Lumen's Outreach Specialist names. Unknown names fall back to OWNER_SLACK_ID.
   outreachSlackIds: nameMap(env.OUTREACH_SLACK_IDS),
