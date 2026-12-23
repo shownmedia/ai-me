@@ -928,6 +928,7 @@ async function main() {
   setInterval(sweep, config.catchUpMin * 60_000);
 
   addons.start({
+    app, // for add-ons with buttons (ShownRunner's war rooms)
     client,
     runClaude,
     claudeOpts: { bin: config.claudeBin, permissionMode: config.permissionMode, chrome: config.chrome, extraArgs: config.claudeExtraArgs, disallowedTools: SELF_PROTECT, env: RUN_ENV, systemPrompt: namesPrompt(config.nameFixes) },
