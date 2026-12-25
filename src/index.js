@@ -23,6 +23,7 @@ import { tidyMemory } from './memory-tidy.js';
 import { outboxDir, prepareOutbox, collectOutbox, clearOutbox } from './outbox.js';
 import { toMrkdwn, chunk, editedReply, newMessage, lowercase, explainingChars, deniedTools, parseComms, commsReply, threadsWithNewReplies, guestFor, guestThread } from './format.js';
 import { loadSystemPrompt, guestPrompt, readerPrompt, ownerInGuestPrompt, buildPrompt, gatherContext } from './prompt.js';
+import { createSetupCheck } from './setup-check.js';
 import { loadAddons } from './extensions.js';
 import { updateDue, selfUpdate } from './update.js';
 import { fixNames, namesPrompt } from './names.js';
@@ -949,6 +950,13 @@ async function main() {
       if (selfUpdate({ root: config.root, log })) process.exit(0);
     };
     setInterval(updateTick, 10 * 60_000);
+  }
+
+  // Is Claude in Chrome, each connector and the Shown plugins set up? DMs the owner what's missing (src/setup-check.js).
+  if (config.setupCheck) {
+    const setup = createSetupCheck({ config, client, log, holiday: () => addons.holiday() });
+    setup.tick();
+    setInterval(() => setup.tick(), 10 * 60_000);
   }
 
   // Daily lessons DM (see src/lessons.js). The date is claimed before the run, so it never posts twice.

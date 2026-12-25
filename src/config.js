@@ -65,6 +65,8 @@ export const config = {
   claudeExtraArgs: env.CLAUDE_EXTRA_ARGS || '',
   // Claude in Chrome (the owner's logged-in browser). On unless CHROME=0.
   chrome: !/^(0|false|no)$/i.test(env.CHROME || ''),
+  // DM the owner when Claude in Chrome, a connector or the Shown plugins are missing (src/setup-check.js). SETUP_CHECK=off stops it.
+  setupCheck: !/^(0|false|no|off)$/i.test(env.SETUP_CHECK || ''),
   dataDir: path.resolve(root, env.DATA_DIR || 'data'),
   // Guest threads (owner-approved teammates who may task the bot in one thread, scoped to one folder).
   guestsFile: path.resolve(root, env.GUESTS_FILE || 'guests.json'),
