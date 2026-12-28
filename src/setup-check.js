@@ -3,7 +3,7 @@
 // connectors, and the Shown plugins. If something is missing the bot DMs the owner what and how to fix it:
 // right away when the missing set changes (so first start after setup, or a connector that dropped), and
 // again every Monday at 10am New York while it's still missing. Nothing missing: silent.
-// State: data/setup-check.json. SETUP_CHECK=off turns it off. Never on a holiday (the caller says so).
+// State: data/setup-check.json. Off unless SETUP_CHECK=on. Never on a holiday (the caller says so).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

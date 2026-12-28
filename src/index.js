@@ -464,8 +464,9 @@ async function runJob(k, t) {
     t.readerSession = limited;
     store.save();
   }
-  const context = await gatherContext(client, t, msgs, { botUserId, ownerId: config.ownerId, ownerName: config.ownerName, log });
-  const prompt = buildPrompt(config, t, msgs, context.text);
+  const readContext = () => gatherContext(client, t, msgs, { botUserId, ownerId: config.ownerId, ownerName: config.ownerName, log });
+  let context = await readContext();
+  let prompt = buildPrompt(config, t, msgs, context.text);
 
   const timeoutMin = Math.max(config.timeoutMin, ...msgs.map((m) => requestedMinutes(m.text) || 0));
   const attempt = (resume, ask = prompt) => {
@@ -509,9 +510,13 @@ async function runJob(k, t) {
       res = await attempt(true);
     }
     if (!res.sessionStarted && t.started && /no conversation found/i.test(res.text)) {
-      // The saved session is gone (e.g. transcripts were cleaned up): start a fresh one.
+      // The saved session is gone (e.g. transcripts were cleaned up): start a fresh one that reads the whole thread.
+      log(`[job] ${k} saved session is gone, starting fresh with the whole thread`);
       t.sessionId = crypto.randomUUID();
       t.started = false;
+      delete t.contextTs;
+      context = await readContext();
+      prompt = buildPrompt(config, t, msgs, context.text);
       res = await attempt(false);
     }
     // Never hand Alejandro a raw error: retry failed runs (not stops or timeouts) a few times first.

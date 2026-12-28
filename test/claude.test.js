@@ -45,9 +45,11 @@ test('a missing binary still produces a reply', async () => {
 });
 
 test('resuming a deleted session is detectable so the bot can start fresh', async () => {
-  const res = await run({ resume: true }, 'missing-session');
-  assert.equal(res.sessionStarted, false);
-  assert.match(res.text, /No conversation found/);
+  for (const mode of ['missing-session', 'missing-session-event']) {
+    const res = await run({ resume: true }, mode);
+    assert.equal(res.sessionStarted, false);
+    assert.match(res.text, /No conversation found/);
+  }
 });
 
 test('stop() ends a hung run and marks it stopped', async () => {

@@ -13,6 +13,12 @@ if (mode === 'missing-session' && args.includes('--resume')) {
   process.stderr.write(`No conversation found with session ID: ${sessionId}\n`);
   process.exit(1);
 }
+// Claude Code 2.1.312: the reason is in the result event's `errors`, and the subtype alone says nothing.
+if (mode === 'missing-session-event' && args.includes('--resume')) {
+  process.stderr.write(`No conversation found with session ID: ${sessionId}\n`);
+  out({ type: 'result', subtype: 'error_during_execution', is_error: true, total_cost_usd: 0, permission_denials: [], errors: [`No conversation found with session ID: ${sessionId}`] });
+  process.exit(1);
+}
 if (mode === 'in-use' && args.includes('--session-id')) {
   process.stderr.write(`Error: Session ID ${sessionId} is already in use.\n`);
   process.exit(1);

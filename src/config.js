@@ -65,8 +65,8 @@ export const config = {
   claudeExtraArgs: env.CLAUDE_EXTRA_ARGS || '',
   // Claude in Chrome (the owner's logged-in browser). On unless CHROME=0.
   chrome: !/^(0|false|no)$/i.test(env.CHROME || ''),
-  // DM the owner when Claude in Chrome, a connector or the Shown plugins are missing (src/setup-check.js). SETUP_CHECK=off stops it.
-  setupCheck: !/^(0|false|no|off)$/i.test(env.SETUP_CHECK || ''),
+  // DM the owner when Claude in Chrome, a connector or the Shown plugins are missing (src/setup-check.js). Off unless SETUP_CHECK=on (Mitchell 2026-12-28: stop sending these).
+  setupCheck: /^(1|true|yes|on)$/i.test(env.SETUP_CHECK || ''),
   dataDir: path.resolve(root, env.DATA_DIR || 'data'),
   // Guest threads (owner-approved teammates who may task the bot in one thread, scoped to one folder).
   guestsFile: path.resolve(root, env.GUESTS_FILE || 'guests.json'),
@@ -181,6 +181,16 @@ export const config = {
     forName: env.PRIORITIES_FOR_NAME || 'your PM',
     dm: env.PRIORITIES_DM || '',
     timeoutMin: Number(env.PRIORITIES_TIMEOUT_MIN || 60),
+  },
+  // Deal sources (src/deal-sources.js): off unless DEAL_SOURCES_ENABLED=1. The Monday before the 1st, the owner gets a DM
+  // with deals that came from them and aren't credited (Attio's referred-by, the DEAL_SOURCES_TRACKER sheet).
+  dealSources: {
+    enabled: /^(1|true|yes)$/i.test(env.DEAL_SOURCES_ENABLED || ''),
+    hour: Number(env.DEAL_SOURCES_HOUR || 10),
+    teamDomain: (env.OWNER_EMAIL || '').toLowerCase().split('@')[1] || '',
+    tracker: env.DEAL_SOURCES_TRACKER || '',
+    doc: env.DEAL_SOURCES_DOC || '',
+    timeoutMin: Number(env.DEAL_SOURCES_TIMEOUT_MIN || 60),
   },
   // Next steps (src/next-steps.js): off unless NEXT_STEPS_ENABLED=1. After a Fathom 1:1 with a teammate, their
   // action items go to them in a DM from the owner's account; drafts only until NEXT_STEPS_REVIEW_UNTIL (YYYY-MM-DD).

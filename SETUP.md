@@ -39,7 +39,7 @@ The bot can use whatever their Claude Code can. Connectors come from their Claud
      - Melius: `https://mcp.melius.com/mcp`
    - Run `claude mcp list` again to confirm.
 3. Claude in Chrome (lets the bot use sites they're logged into): if it isn't connected, have them install it from `https://claude.ai/chrome` in the Chrome they use for work and sign in with the same Claude account. Optional, but the bot is much more capable with it.
-   The bot checks this itself: at start, and every Monday 10am New York while something is missing, it DMs them what's missing (Chrome, a connector, the Shown plugins) and how to fix it. `SETUP_CHECK=off` in `.env` stops it.
+   With `SETUP_CHECK=on` in `.env` the bot checks this itself: at start, and every Monday 10am New York while something is missing, it DMs them what's missing (Chrome, a connector, the Shown plugins) and how to fix it. It's off by default.
 
 ## 4. Install and start
 

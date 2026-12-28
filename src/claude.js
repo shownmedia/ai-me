@@ -188,7 +188,7 @@ export function runClaude({ bin, cwd, timeoutMin, onProgress, onSessionStart, en
           result.costUsd = ev.total_cost_usd || 0;
           result.denials = ev.permission_denials || [];
           if (!result.ok && ev.subtype && ev.subtype !== 'success') {
-            result.text = `${result.text ? `${result.text}\n\n` : ''}(Claude Code stopped: ${ev.subtype})`;
+            result.text = `${result.text ? `${result.text}\n\n` : ''}(Claude Code stopped: ${[ev.subtype, ...(ev.errors || [])].join(': ')})`;
           }
         }
       }

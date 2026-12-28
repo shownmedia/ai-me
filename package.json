@@ -12,6 +12,7 @@
     "links": "node --env-file=.env bin/missing-link.js",
     "addendums": "node --env-file=.env bin/addendum-watch.js",
     "launch-watch": "node --env-file=.env bin/launch-watch.js",
+    "deal-sources": "node --env-file=.env bin/deal-sources.js",
     "concepts": "node --env-file=.env bin/sales-concepts.js",
     "next-steps": "node --env-file=.env bin/next-steps.js",
     "cleanup": "node --env-file=.env bin/cleanup.js",
