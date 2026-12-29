@@ -21,7 +21,7 @@ import { runClaude, estimateTask, requestedMinutes, activeRuns, SELF_PROTECT, RU
 import { reviewLessons, lessonsDue } from './lessons.js';
 import { tidyMemory } from './memory-tidy.js';
 import { outboxDir, prepareOutbox, collectOutbox, clearOutbox } from './outbox.js';
-import { toMrkdwn, chunk, editedReply, newMessage, lowercase, explainingChars, deniedTools, parseComms, commsReply, threadsWithNewReplies, guestFor, guestThread } from './format.js';
+import { toMrkdwn, chunk, editedReply, newMessage, lowercase, explainingChars, deniedTools, flatLinks, parseComms, commsReply, threadsWithNewReplies, guestFor, guestThread } from './format.js';
 import { loadSystemPrompt, guestPrompt, readerPrompt, ownerInGuestPrompt, buildPrompt, gatherContext } from './prompt.js';
 import { createSetupCheck } from './setup-check.js';
 import { loadAddons } from './extensions.js';
@@ -43,7 +43,11 @@ const app = new App({ token: config.botToken, receiver, logLevel: LogLevel.WARN 
 const client = app.client;
 // Every message the bot writes goes through voice(), so a style setting (LOWERCASE) and the known
 // name spellings (NAME_FIXES) apply everywhere.
-const voice = (text) => (config.lowercase ? lowercase(fixNames(text, config.nameFixes)) : fixNames(text, config.nameFixes));
+// flatLinks: a tag inside a link's words would break the link, in any message.
+const voice = (raw) => {
+  const text = typeof raw === 'string' ? flatLinks(fixNames(raw, config.nameFixes)) : raw;
+  return config.lowercase ? lowercase(text) : text;
+};
 // TAG_NAMES=1: a teammate's plain name becomes a real tag in every message (src/tag-names.js).
 const tagger = config.tagNames ? createTagger(client, { skip: config.tagNamesSkip, log: (...a) => console.log(new Date().toISOString(), ...a) }) : null;
 for (const method of ['postMessage', 'update', 'postEphemeral']) {

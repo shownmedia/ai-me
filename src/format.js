@@ -40,8 +40,50 @@ function convertProse(part) {
 export function toMrkdwn(md) {
   return md
     .split(/(```[\s\S]*?```)/g)
-    .map((part) => (part.startsWith('```') ? part.replace(/^```[\w-]*\n/, '```\n') : convertProse(part)))
+    .map((part) => (part.startsWith('```') ? part.replace(/^```[\w-]*\n/, '```\n') : splitBlocks(convertProse(part))))
     .join('');
+}
+
+// No reply is ever one solid block, whatever the model wrote: a paragraph over `max` characters (urls don't
+// count) is broken between sentences, with a blank line between the pieces. Words are never changed; bullets,
+// quotes and code stay as they are.
+const ABBREV = /(?:^|[\s(])(?:e\.g|i\.e|vs|mr|mrs|ms|dr|st|jr|sr|inc|approx|no|[a-z])\.$/i;
+export function splitBlocks(text, max = 180) {
+  let code = false; // inside a ``` block (tables are turned into one before this runs)
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('```')) code = !code;
+      if (code || /^\s*(>|&gt;|\||•|◦|[-*]\s|\d+[.)]\s)/.test(line) || explainingChars(line) <= max) return line;
+      // Sentences, never cut inside a link, a tag, inline code or brackets.
+      const parts = [];
+      let from = 0;
+      for (const m of line.matchAll(/<[^>\n]*>|`[^`\n]*`|\([^()\n]*\)|[.!?]["'”’)]*\s+/g)) {
+        if (/^[<`(]/.test(m[0])) continue;
+        const end = m.index + m[0].length;
+        if (ABBREV.test(line.slice(from, m.index + 1))) continue;
+        parts.push(line.slice(from, end).trimEnd());
+        from = end;
+      }
+      if (from < line.length) parts.push(line.slice(from));
+      const out = [];
+      for (const p of parts) {
+        const joined = out.length ? `${out[out.length - 1]} ${p}` : '';
+        if (joined && explainingChars(joined) <= max) out[out.length - 1] = joined;
+        else out.push(p);
+      }
+      return out.join('\n\n');
+    })
+    .join('\n');
+}
+
+// A channel or person tag inside a link's words breaks the whole link in Slack: keep the tag's name, or drop it.
+export function flatLinks(text) {
+  return String(text ?? '').replace(/<(https?:[^|>\s]+)\|((?:[^<>]|<[#@!][^>]*>)*)>/g, (whole, url, label) => {
+    if (!label.includes('<')) return whole;
+    const words = label.replace(/(?:\s+(?:in|on|from|at|by))?\s*<[#@!][^>|]*>/g, '').replace(/<[#@!][^>|]*\|([^>]*)>/g, '$1').trim().replace(/^['’]s\s+/, '');
+    return `<${url}|${words || 'this message'}>`;
+  });
 }
 
 // Splits long replies on line breaks. A code block cut in two is closed at the end of one
